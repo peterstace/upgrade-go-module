@@ -26,6 +26,7 @@ def main() -> None:
 
 
 BLUE = "\033[34m"
+YELLOW = "\033[33m"
 RESET = "\033[0m"
 
 
@@ -205,7 +206,7 @@ def process_repo(repo: Path, args: Args) -> None:
             "--title",
             pr_title,
         ]
-        for label in args.labels:
+        for label in existing_labels(tmp_repo, args.labels):
             gh_args.extend(["--label", label])
         if args.target_branch:
             gh_args.extend(["--base", args.target_branch])
@@ -230,7 +231,7 @@ def dependency_version(go_mod: Path, module_dependency_name: str) -> str | None:
     args = ["go", "mod", "edit", "-json"]
     p = subprocess.run(args, cwd=dir, text=True, stdout=subprocess.PIPE)
     data = json.loads(p.stdout)
-    require = data["Require"]
+    require = data.get("Require")
     if not require:
         return None
     for dep in require:
@@ -240,6 +241,34 @@ def dependency_version(go_mod: Path, module_dependency_name: str) -> str | None:
                 raise Exception(f"unexpected version type: {version}")
             return version
     return None
+
+
+def existing_labels(repo: Path, labels: list[str]) -> list[str]:
+    """
+    Returns the subset of labels that exist in the GitHub repo, printing a
+    warning for each one that doesn't. `gh pr create` fails outright if asked
+    to add a label that doesn't exist, so missing labels have to be dropped.
+    """
+    if not labels:
+        return []
+    args = ["gh", "label", "list", "--json", "name", "--limit", "10000"]
+    p = subprocess.run(args, cwd=repo, text=True, stdout=subprocess.PIPE)
+    if p.returncode != 0:
+        warn("could not list labels in the repo, PR will be created without labels")
+        return []
+    # GitHub label names are case insensitive.
+    available = {entry["name"].casefold() for entry in json.loads(p.stdout)}
+    found = []
+    for label in labels:
+        if label.casefold() in available:
+            found.append(label)
+        else:
+            warn(f"label '{label}' not found in the repo, PR will be created without it")
+    return found
+
+
+def warn(msg: str) -> None:
+    print(f"{YELLOW}warning: {msg}{RESET}", file=sys.stderr)
 
 
 def prompt_upgrade_repo(modules_to_upgrade: list[tuple[Module, str]], args: Args) -> None:
