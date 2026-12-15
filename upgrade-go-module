@@ -230,7 +230,7 @@ def dependency_version(go_mod: Path, module_dependency_name: str) -> str | None:
     args = ["go", "mod", "edit", "-json"]
     p = subprocess.run(args, cwd=dir, text=True, stdout=subprocess.PIPE)
     data = json.loads(p.stdout)
-    require = data["Require"]
+    require = data.get("Require")
     if not require:
         return None
     for dep in require:
